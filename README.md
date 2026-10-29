@@ -61,12 +61,21 @@ NoSQLMap 1.0 is a full rewrite for Python 3 as a command line tool. The design n
 
 ## Installation
 
+From a checkout, any of:
+
 ```
-pipx install .          # or: pip install .
+uv tool install .       # isolated install with uv
+pipx install .          # isolated install with pipx
+pip install .           # into the current environment
 nosqlmap --help
 ```
 
-Requires Python 3.10+. No Docker needed. An optional `Dockerfile` is provided.
+Requires Python 3.10+ (tested on 3.10 to 3.14). No Docker needed. An optional image is available:
+
+```
+docker build -t nosqlmap .
+docker run --rm nosqlmap web -u "http://target/search?q=1" --batch
+```
 
 ## Usage
 
@@ -118,7 +127,7 @@ docker run -d --rm -p 9200:9200 -e discovery.type=single-node -e xpack.security.
 pytest
 ```
 
-CI (`.github/workflows/tests.yml`) runs ruff and the full suite on Python 3.10–3.13 with all four backends; there `NSM_REQUIRE_ALL=1` turns a missing backend into an error instead of skipped tests.
+CI (`.github/workflows/tests.yml`) runs ruff and the full suite on Python 3.10–3.14 with all four backends; there `NSM_REQUIRE_ALL=1` turns a missing backend into an error instead of skipped tests.
 
 `tests/vulnapp.py` is a deliberately vulnerable app covering every technique, plus non-vulnerable and dynamic endpoints for false-positive checks.
 
