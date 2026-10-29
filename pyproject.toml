@@ -29,3 +29,14 @@ packages = ["src/nosqlmap"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["F", "E9", "B"]
+ignore = ["B008"]  # typer declares options as argument defaults
+
+[tool.ruff.lint.per-file-ignores]
+"src/nosqlmap/extract.py" = ["B023"]  # closures in loops are called immediately (cached/bisect)

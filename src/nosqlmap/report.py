@@ -34,14 +34,18 @@ def print_rows(cols: list[str], rows: list[dict], title: str = "Dumped data") ->
     output.console.print(table)
 
 
-def write_json(path: str, target: str, findings: list[Finding], dump: dict | None, requests: int) -> None:
+def write_json(path: str, results: list[dict], duration: float) -> None:
     doc = {
         "tool": f"nosqlmap {__version__}",
         "date": datetime.datetime.now().isoformat(timespec="seconds"),
-        "target": target,
-        "requests": requests,
-        "findings": [f.to_dict() for f in findings],
-        "dump": dump,
+        "duration": round(duration, 1),
+        "targets": [{
+            "target": r["target"],
+            "requests": r.get("requests", 0),
+            "error": r["error"],
+            "findings": [f.to_dict() for f in r["findings"]],
+            "dump": r["dump"],
+        } for r in results],
     }
     Path(path).write_text(json.dumps(doc, indent=2, ensure_ascii=False))
     output.info(f"report written to {path}")

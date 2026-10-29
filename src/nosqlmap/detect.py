@@ -62,11 +62,15 @@ class Detector:
         self.baseline: Page | None = None
         self.samples: list[float] = []
         self.findings: list[Finding] = []
+        self.monitor = None  # waf.Monitor, set after calibration
 
     # ------------------------------------------------------------ plumbing
 
     def send(self, inj: Injection, timeout: float | None = None) -> Page:
-        return self.client.send(render(self.req, inj), timeout=timeout)
+        page = self.client.send(render(self.req, inj), timeout=timeout)
+        if self.monitor is not None:
+            self.monitor.observe(page)
+        return page
 
     def calibrate(self) -> bool:
         output.info("testing connection to the target URL")
@@ -75,6 +79,8 @@ class Detector:
             output.error("target timed out")
             return False
         self.baseline = pages[0]
+        from nosqlmap.waf import Monitor
+        self.monitor = Monitor(pages[0].status)
         self.samples = [p.elapsed for p in pages]
         if pages[0].status >= 500:
             output.warn(f"target responded with HTTP {pages[0].status} to the original request")
@@ -181,23 +187,39 @@ class Detector:
         return None
 
     def _combined(self, points: list[Point]) -> list[Finding]:
-        """Inject every object-capable parameter at once (typical login bypass)."""
+        """Inject every object-capable parameter at once (typical login bypass), then drop the
+        parameters that do not matter (csrf tokens, submit buttons...) so they are not blamed."""
         obj = [p for p in points if p.can_object]
         if len(obj) < 2:
             return []
-        out = []
+        out: list[Finding] = []
         for test in BOOL_TESTS:
             if test.kind != "operator" or not self._applicable(test, obj[0]):
                 continue
-            output.debug(f"testing '{test.title}' on all parameters at once")
+            output.debug(f"testing '{test.title}' on {len(obj)} parameters at once")
             f = self._check_pair(test, obj, None, [])
-            if f:
-                f.title = f"{test.title}, all parameters combined"
-                output.success(f"parameters {', '.join(p.name for p in obj)} are vulnerable together: {test.title}")
-                out.append(f)
-                if test.engine == "regex" or any(x.engine == "regex" for x in out):
-                    break
+            if not f:
+                continue
+            if not out and len(obj) > 2:
+                obj, f = self._minimize(test, obj, f)
+            f.title = f"{test.title}, parameters combined"
+            output.success(f"parameters {', '.join(p.name for p in obj)} are vulnerable together: {test.title}")
+            out.append(f)
+            if test.engine == "regex" or any(x.engine == "regex" for x in out):
+                break
         return out
+
+    def _minimize(self, test: BoolTest, pts: list[Point], f: Finding) -> tuple[list[Point], Finding]:
+        keep = list(pts)
+        for p in pts:
+            if len(keep) <= 2:
+                break
+            trial = [x for x in keep if x != p]
+            g = self._check_pair(test, trial, None, [])
+            if g:
+                output.debug(f"{p} is not needed for the combined injection")
+                keep, f = trial, g
+        return keep, f
 
     # ------------------------------------------------------------- errors
 
@@ -272,6 +294,8 @@ class Detector:
         self.samples = state["samples"]
         self.baseline = page_from(state["baseline"])
         self.findings = [finding_from(d, self.req) for d in state["findings"]]
+        from nosqlmap.waf import Monitor
+        self.monitor = Monitor(self.baseline.status)
 
     # ---------------------------------------------------------------- run
 

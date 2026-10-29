@@ -1,5 +1,6 @@
 # NoSQLMap
 
+[![tests](https://github.com/codingo/NoSQLMap/actions/workflows/tests.yml/badge.svg)](https://github.com/codingo/NoSQLMap/actions/workflows/tests.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-GPLv3-red.svg)](https://github.com/codingo/NoSQLMap/blob/master/COPYING)
 [![Twitter](https://img.shields.io/badge/twitter-@codingo__-blue.svg)](https://twitter.com/codingo_)
@@ -39,6 +40,9 @@ NoSQLMap 1.0 is a full rewrite for Python 3 as a command line tool. The design n
 - **Fast time-based extraction.** The delay is tuned down automatically after detection (as low as 0.25 s on a quiet link). Every value is verified at the end and re-read with a longer delay if the check fails.
 - **Sessions.** Findings and extraction progress are saved after every character in `~/.local/share/nosqlmap/sessions/`. Interrupt with Ctrl+C and run the same command again to resume. Use `--flush-session` to start over or `--no-session` to disable.
 - **Direct database attacks.** MongoDB and CouchDB unauthenticated access, enumeration, dumping, user hash extraction and cracking (MONGODB-CR, SCRAM-SHA-1/256, CouchDB PBKDF2). Redis, Elasticsearch and Memcached checks. Async network scan.
+- **Many targets.** `-m targets.txt` (one `URL` or `METHOD URL BODY` per line) and `--forms` (parse and test every HTML form on the page) run one scan per target and end with a summary table. One unreachable target does not stop the run.
+- **WAF/IPS awareness.** A heuristic probe identifies common WAFs (Cloudflare, AWS WAF, Akamai, Imperva, F5, Sucuri, ModSecurity, Barracuda, FortiWeb, Azure, Wordfence, Wallarm). When the probe is blocked, every tamper script is tried and a working one is offered. Blocked responses are also watched during the scan.
+- **Precise attribution.** When parameters are only injectable together (login forms), parameters that do not matter, such as CSRF tokens and submit buttons, are dropped from the finding.
 - **Tamper scripts.** `unicodedollar`, `urlencodedollar`, `doubleencode`, `space2comment`, `jsoncookie`.
 
 ## DBMS Support
@@ -74,6 +78,8 @@ nosqlmap web -u "http://target/api/login" --data '{"user":"a","pass":"b"}' --dum
 nosqlmap web -r burp_request.txt --level 3 --risk 2 --proxy http://127.0.0.1:8080
 nosqlmap web -u "http://target/item?id=1*&debug=0" --tamper unicodedollar --batch
 nosqlmap web -u "http://target/api/users/42*/profile" --dump        # URI path segment
+nosqlmap web -u "http://target/login.html" --forms --batch           # every form on the page
+nosqlmap web -m targets.txt --batch -o report.json                  # many targets, one report
 
 # databases
 nosqlmap db mongo 10.0.0.5 --dump ./loot --crack --wordlist rockyou.txt
@@ -96,6 +102,8 @@ Main `web` options:
 | `--dump`, `--fields`, `--max-rows`, `--threads` | extraction |
 | `--time-sec` | delay used to *detect* time-based injection; extraction tunes it down |
 | `--flush-session`, `--no-session`, `--session-dir` | resume control |
+| `-m FILE`, `--forms` | many targets / HTML forms |
+| `--skip-waf` | skip the WAF probe |
 | `--batch`, `-o report.json`, `-v/-vv/-vvv` | automation and output |
 
 ## Development
@@ -109,6 +117,8 @@ docker run -d --rm -p 9200:9200 -e discovery.type=single-node -e xpack.security.
   docker.elastic.co/elasticsearch/elasticsearch:8.15.3          # optional
 pytest
 ```
+
+CI (`.github/workflows/tests.yml`) runs ruff and the full suite on Python 3.10–3.13 with all four backends; there `NSM_REQUIRE_ALL=1` turns a missing backend into an error instead of skipped tests.
 
 `tests/vulnapp.py` is a deliberately vulnerable app covering every technique, plus non-vulnerable and dynamic endpoints for false-positive checks.
 

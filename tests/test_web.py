@@ -47,6 +47,11 @@ def _http_up(url: str) -> bool:
 
 
 HAVE_COUCH, HAVE_ES = _http_up(COUCH), _http_up(ES)
+if os.environ.get("NSM_REQUIRE_ALL"):  # CI: every backend must be there, never silently skip
+    missing = [n for n, ok in (("MongoDB", _mongo_up(MONGO)), ("MongoDB --noscripting", _mongo_up(MONGO_NOJS)),
+                               ("CouchDB", HAVE_COUCH), ("Elasticsearch", HAVE_ES)) if not ok]
+    if missing:
+        raise RuntimeError(f"NSM_REQUIRE_ALL is set but these backends are unreachable: {', '.join(missing)}")
 pytestmark = pytest.mark.skipif(not _mongo_up(MONGO), reason="MongoDB not reachable")
 needs_couch = pytest.mark.skipif(not HAVE_COUCH, reason="CouchDB not reachable")
 needs_es = pytest.mark.skipif(not HAVE_ES, reason="Elasticsearch not reachable")
@@ -155,6 +160,39 @@ def test_uri_path_injection(base, path, test_id):
     assert rows[0]["username"] in ("admin", "alice", "bob") and rows[0]["password"]
 
 
+def _run(tmp_path, **kw) -> list[dict]:
+    from nosqlmap.runner import run_web
+    out = tmp_path / "report.json"
+    run_web(Options(batch=True, no_session=True, output=str(out), **kw))
+    return json.loads(out.read_text())["targets"]
+
+
+def test_forms_minimized_combined(base, tmp_path):
+    res = _run(tmp_path, url=base + "/forms", forms=True, dump=True)
+    login = next(r for r in res if r["target"].startswith("POST"))
+    combined = [f for f in login["findings"] if len(f["points"]) > 1]
+    assert combined and {p["name"] for p in combined[0]["points"]} == {"username", "password"}  # not csrf/go
+    assert {(r["username"], r["password"]) for r in login["dump"]["rows"]} >= {("admin", "S3cr3t!Pass")}
+
+
+def test_targets_file(base, tmp_path):
+    f = tmp_path / "targets.txt"
+    f.write_text(f"{base}/search?username=x\n{base}/safe?username=x\nPOST {base}/login username=a&password=b\n"
+                 "http://127.0.0.1:1/down?x=1\n")
+    res = _run(tmp_path, targets_file=str(f), retries=0)
+    assert [bool(r["findings"]) for r in res] == [True, False, True, False]
+    assert res[3]["error"] and not res[0]["error"]
+
+
+def test_waf_detected_and_bypassed(base, tmp_path):
+    res = _run(tmp_path, url=base + "/waf?username=x", dump=True)
+    assert res[0]["findings"] and len(res[0]["dump"]["rows"]) == 3
+
+
+def test_waf_skipped_finds_nothing(base, tmp_path):
+    assert not _run(tmp_path, url=base + "/waf?username=x", skip_waf=True)[0]["findings"]
+
+
 def test_time_based(base):
     findings, _ = scan(base + "/blind?name=test", risk=2, time_sec=1, technique="T")
     assert any(f.technique == "time" for f in findings)
@@ -171,10 +209,10 @@ def test_session_resume(base, tmp_path):
     url = base + "/search?username=test"
     opts = dict(url=url, batch=True, dump=True, session_dir=str(tmp_path), output=str(tmp_path / "r1.json"))
     assert run_web(Options(**opts)) == 0
-    first = json.loads((tmp_path / "r1.json").read_text())
+    first = json.loads((tmp_path / "r1.json").read_text())["targets"][0]
     opts["output"] = str(tmp_path / "r2.json")
     assert run_web(Options(**opts)) == 0
-    second = json.loads((tmp_path / "r2.json").read_text())
+    second = json.loads((tmp_path / "r2.json").read_text())["targets"][0]
     assert second["dump"]["rows"] == first["dump"]["rows"]
     assert second["requests"] <= 3  # liveness check + engine probe; rows come from the session
 

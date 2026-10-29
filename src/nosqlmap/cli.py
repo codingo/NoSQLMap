@@ -46,6 +46,8 @@ def main(version: bool = typer.Option(False, "--version", callback=_version, is_
 def web(
     url: Optional[str] = typer.Option(None, "-u", "--url", help="Target URL, e.g. 'http://host/page?id=1'"),
     request_file: Optional[str] = typer.Option(None, "-r", help="Load a raw HTTP request from a file (Burp/ZAP)."),
+    targets_file: Optional[str] = typer.Option(None, "-m", help="File with one target per line: URL or 'METHOD URL [BODY]'."),
+    forms: bool = typer.Option(False, "--forms", help="Parse and test the HTML forms on the target page(s)."),
     data: Optional[str] = typer.Option(None, "--data", help="Request body (form 'a=1&b=2' or JSON)."),
     method: Optional[str] = typer.Option(None, "--method", help="Force HTTP method."),
     header: Optional[List[str]] = typer.Option(None, "-H", "--header", help="Extra header 'Name: value' (repeatable)."),
@@ -65,6 +67,7 @@ def web(
     time_sec: float = typer.Option(3.0, "--time-sec", help="Delay used to detect time-based injection "
                                                            "(extraction tunes it down automatically)."),
     tamper: Optional[List[str]] = typer.Option(None, "--tamper", help="Tamper script(s); see --list-tampers."),
+    skip_waf: bool = typer.Option(False, "--skip-waf", help="Skip the WAF/IPS probe."),
     list_tampers: bool = typer.Option(False, "--list-tampers"),
     force_json: bool = typer.Option(False, "--json", help="Send the form body as JSON."),
     string: Optional[str] = typer.Option(None, "--string", help="String present only in TRUE responses."),
@@ -90,8 +93,8 @@ def web(
         for name, (_, help_text) in TAMPERS.items():
             output.console.print(f"[bold]{name:16}[/bold] {help_text}")
         raise typer.Exit()
-    if not url and not request_file:
-        output.error("provide a target with -u or -r")
+    if not url and not request_file and not targets_file:
+        output.error("provide a target with -u, -r or -m")
         raise typer.Exit(2)
     tampers = _split(tamper)
     for t in tampers:
@@ -100,7 +103,8 @@ def web(
             raise typer.Exit(2)
 
     from nosqlmap.config import Options
-    opts = Options(url=url, method=method, data=data, request_file=request_file, headers=header or [],
+    opts = Options(url=url, method=method, data=data, request_file=request_file, targets_file=targets_file,
+                   forms=forms, skip_waf=skip_waf, headers=header or [],
                    cookie=cookie, user_agent=user_agent, random_agent=random_agent, proxy=proxy, timeout=timeout,
                    delay=delay, retries=retries, verify_tls=verify_tls, force_json=force_json, params=_split(param),
                    skip=_split(skip), level=level, risk=risk, technique=technique.upper(), tamper=tampers,

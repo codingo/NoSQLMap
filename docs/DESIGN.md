@@ -157,6 +157,21 @@ delays of 0.25, 0.5, 1 and 2 s, never going below 8σ of the baseline jitter. It
 the smallest delay that passes three TRUE/FALSE rounds. Each value read is verified
 with an exact-match question. On failure the delay doubles and the value is read again.
 
+### Combined parameters
+Login forms often need every field wildcarded at once. When only the combined test
+succeeds, each parameter is dropped in turn and the TRUE/FALSE pair is re-checked.
+Parameters whose removal changes nothing (CSRF tokens, submit buttons, sort options)
+are left out of the finding, so the report blames the right fields and `--dump` keys
+rows by a real field.
+
+### WAF / IPS
+After calibration, one hostile request is sent (the original plus `x[$ne]=1`, a JS
+breakout and `$where`). A blocked probe (403/406/419/429/501/503 that the baseline
+did not return, or a timeout) is named from header, cookie and block-page signatures.
+Then every tamper script is tried on the same probe and a working one is offered.
+During the scan, a monitor counts blocked responses and warns once when more than 30%
+of them are blocked. The chosen tampers are stored in the session.
+
 ### Sessions
 One SQLite file per target, keyed by method, URL and parameter *names*. It stores
 findings (payloads, the TRUE/FALSE reference pages, dynamic-content shapes, timing

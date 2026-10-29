@@ -57,8 +57,8 @@ class Client:
             headers={"User-Agent": ua},
         )
 
-    def send(self, req: Request, timeout: float | None = None) -> Page:
-        kw = apply_tampers(req.to_httpx(), self.opts.tamper)
+    def send(self, req: Request, timeout: float | None = None, tampers: list[str] | None = None) -> Page:
+        kw = apply_tampers(req.to_httpx(), self.opts.tamper if tampers is None else tampers)
         if self.opts.delay:
             time.sleep(self.opts.delay)
         last_exc: Exception | None = None

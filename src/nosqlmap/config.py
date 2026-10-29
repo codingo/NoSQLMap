@@ -12,6 +12,8 @@ class Options:
     method: str | None = None
     data: str | None = None
     request_file: str | None = None
+    targets_file: str | None = None
+    forms: bool = False
     headers: list[str] = field(default_factory=list)
     cookie: str | None = None
     user_agent: str | None = None
@@ -30,6 +32,7 @@ class Options:
     risk: int = 1
     technique: str = "BET"
     tamper: list[str] = field(default_factory=list)
+    skip_waf: bool = False
     time_sec: float = 3
 
     # comparison overrides
