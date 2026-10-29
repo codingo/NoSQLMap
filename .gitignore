@@ -223,3 +223,7 @@ pip-log.txt
 *.pyproj
 *.sln
 /.vs/ProjectSettings.json
+
+# virtualenvs / tooling
+.venv/
+.pytest_cache/
