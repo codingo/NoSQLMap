@@ -148,6 +148,13 @@ def test_cookie(base):
     assert any(f.points[0].location == "cookie" for f in findings)
 
 
+@pytest.mark.parametrize("path,test_id", [("/users/test*/profile", "js-ors"), ("/age/5*/users", "js-orn")])
+def test_uri_path_injection(base, path, test_id):
+    findings, rows = scan(base + path, dump=True, max_rows=1, fields=["username", "password"])
+    assert test_id in ids_of(findings) and findings[0].points[0].location == "path"
+    assert rows[0]["username"] in ("admin", "alice", "bob") and rows[0]["password"]
+
+
 def test_time_based(base):
     findings, _ = scan(base + "/blind?name=test", risk=2, time_sec=1, technique="T")
     assert any(f.technique == "time" for f in findings)

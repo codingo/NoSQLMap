@@ -661,14 +661,21 @@ class WhereEngine(DocumentEngine):
             return self._id_js()
         return f"(typeof {acc}=='object'?JSON.stringify({acc}):String({acc}))"
 
+    def _re(self, pattern: str) -> str:
+        """A JS regex. In a URI path a '/' would travel as %2F, which many servers reject or
+        normalise, so there the pattern is built from char codes instead of a /literal/."""
+        if self.point.location == "path":
+            return f"RegExp(String.fromCharCode({','.join(str(ord(c)) for c in pattern)}))"
+        return f"/{pattern}/"
+
     def test(self, tgt, body: str, end: bool) -> bool:
         row, field, exclude = tgt
         conds = []
         if row is not None:
-            conds.append(f"/^{JS.lit(row)}$/.test({self._id_js()})")
+            conds.append(f"{self._re(f'^{JS.lit(row)}$')}.test({self._id_js()})")
         if exclude:
-            conds.append(f"!/^(?:{'|'.join(JS.lit(e) for e in exclude)})$/.test({self._id_js()})")
-        conds.append(f"/{JS.wrap(body, end)}/.test({self._field_js(field)})")
+            conds.append(f"!{self._re('^(?:' + '|'.join(JS.lit(e) for e in exclude) + ')$')}.test({self._id_js()})")
+        conds.append(f"{self._re(JS.wrap(body, end))}.test({self._field_js(field)})")
         return self._send("&&".join(conds))
 
     def same_schema(self, row: str, fields: list[str]) -> bool:

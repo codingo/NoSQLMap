@@ -6,7 +6,7 @@ import copy
 import json
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 MARKER = "*"
 OBJECT_LOCATIONS = ("query", "form", "json", "cookie")
@@ -30,9 +30,10 @@ class Request:
 
     @property
     def full_url(self) -> str:
+        url = self.url.replace(MARKER, "")  # unused path markers
         if not self.query:
-            return self.url
-        return f"{self.url}?{urlencode(self.query, safe='$[]')}"
+            return url
+        return f"{url}?{urlencode(self.query, safe='$[]')}"
 
     def to_httpx(self) -> dict:
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ("content-length", "cookie", "host")}
@@ -142,6 +143,8 @@ class Point:
 
     @property
     def name(self) -> str:
+        if self.location == "path":
+            return f"#{self.path[0]}"
         if self.location == "json":
             return ".".join(str(p) for p in self.path)
         return str(self.path[0])
@@ -155,6 +158,8 @@ class Point:
         return self.location in ("query", "form", "json")
 
     def __str__(self) -> str:
+        if self.location == "path":
+            return f"URI path segment {self.name} ('{self.original}')"
         return f"{self.location.upper()} parameter '{self.name}'"
 
 
@@ -187,8 +192,10 @@ def discover_points(req: Request, level: int = 1) -> list[Point]:
         if not any(k.lower() == "user-agent" for k in req.headers):
             pts.append(Point("header", ("User-Agent",), "Mozilla/5.0"))
     marked = [p for p in pts if isinstance(p.original, str) and p.original.endswith(MARKER)]
-    if marked:
-        pts = [Point(p.location, p.path, p.original[:-1]) for p in marked]
+    path_marked = [Point("path", (i,), unquote(seg.replace(MARKER, "")))
+                   for i, seg in enumerate(urlsplit(req.url).path.split("/")) if MARKER in seg]
+    if marked or path_marked:
+        pts = path_marked + [Point(p.location, p.path, p.original[:-1]) for p in marked]
     return pts
 
 
@@ -290,6 +297,12 @@ def render(req: Request, injections: list[tuple[Point, Payload]]) -> Request:
         elif loc == "header":
             if not pl.keep_value:
                 r.headers[name] = _scalar(pl.value)
+        elif loc == "path":
+            if not pl.keep_value:
+                parts = urlsplit(r.url)
+                segs = parts.path.split("/")
+                segs[name] = quote(_scalar(pl.value), safe="")
+                r.url = urlunsplit((parts.scheme, parts.netloc, "/".join(segs), "", ""))
         elif loc == "json":
             if not pl.keep_value:
                 _json_set(r.json_body, point.path, pl.value)

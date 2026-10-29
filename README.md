@@ -27,7 +27,7 @@ A NoSQL (originally referring to "non SQL", "non relational" or "not only SQL") 
 NoSQLMap 1.0 is a full rewrite for Python 3 as a command line tool. The design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
 - **Reliable detection.** Every boolean finding needs a TRUE/FALSE pair that disagrees, anchored to a random-value or original response, and reproduced with fresh values. Dynamic page content is learned and masked. Time-based results use a statistical threshold and are re-verified.
-- **Injection points.** Query string, form body, JSON body (nested), cookies (`--level 2`) and headers (`--level 3`). Burp/ZAP request files (`-r`) and `*` markers are supported. At `--level 2` a form body is also retried as JSON.
+- **Injection points.** Query string, form body, JSON body (nested), cookies (`--level 2`), headers (`--level 3`) and URI path segments marked with `*` (`/users/42*/profile`). Burp/ZAP request files (`-r`) and `*` markers on parameter values are supported. At `--level 2` a form body is also retried as JSON.
 - **Techniques.** Operator injection (`$ne`, `$regex`, `$gt`, `$nin`, `$exists`) on single or *combined* parameters (login bypass), `$expr`, `$where`, `$or`-nested `$where` (Mongoose CVE-2025-23061), JavaScript string-concatenation injection (quoted and numeric), error-based probes with backend fingerprinting, and time-based blind (`--risk 2`).
 - **Extraction (`--dump`).** About 7 requests per character (bisection), about 4 for hex or numeric values, multi-threaded where possible:
   - `$expr` + `$regexMatch` reads *any* field of every document and lists field names, **without server-side JavaScript**. This works on MongoDB with `--noscripting`, through JSON bodies and through bracket syntax (query/form) alike.
@@ -73,6 +73,7 @@ nosqlmap web -u "http://target/login" --data "username=a&password=b" --dump
 nosqlmap web -u "http://target/api/login" --data '{"user":"a","pass":"b"}' --dump -o report.json
 nosqlmap web -r burp_request.txt --level 3 --risk 2 --proxy http://127.0.0.1:8080
 nosqlmap web -u "http://target/item?id=1*&debug=0" --tamper unicodedollar --batch
+nosqlmap web -u "http://target/api/users/42*/profile" --dump        # URI path segment
 
 # databases
 nosqlmap db mongo 10.0.0.5 --dump ./loot --crack --wordlist rockyou.txt

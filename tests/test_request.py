@@ -51,3 +51,13 @@ def test_dynamic_content_masked():
     cmp.learn(pages)
     assert cmp.same(pages[0], _page("<p>Hello</p><p>nonce 0123456789ab</p><p>t=1729999</p>"))
     assert not cmp.same(pages[0], _page("<p>Goodbye</p><p>nonce 0123456789ab</p><p>t=17299</p>"))
+
+
+def test_path_marker():
+    req = from_options("http://h/api/users/42*/profile?x=1")
+    pts = discover_points(req)
+    assert [(p.location, p.name, p.original) for p in pts] == [("path", "#3", "42")]
+    assert req.full_url == "http://h/api/users/42/profile?x=1"  # baseline drops the marker
+    r = render(req, [(pts[0], Payload(value="1 || a/b"))])
+    assert r.full_url == "http://h/api/users/1%20%7C%7C%20a%2Fb/profile?x=1"
+    assert not pts[0].can_object and not pts[0].can_sibling

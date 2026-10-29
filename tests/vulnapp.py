@@ -18,6 +18,10 @@ Mimics the usual Express / PHP patterns on top of a real MongoDB:
   GET  /es/search    query_string "username:" + q                  (needs --es)
   GET  /es/phrase    query_string 'username:"' + q + '"'
   GET  /es/safe      term query, not vulnerable
+  GET  /users/<name>/profile  $where "this.username == '" + <path segment> + "'"
+  GET  /age/<n>/users         $where "this.age == " + <path segment>
+  GET  /waf          like /search behind a naive WAF: 403 when the raw query string has '$'
+  GET  /forms        HTML page with a login form (POST /login) and a search form (GET /search)
   GET  /safe         find({username: String(q.username)})  not vulnerable
   GET  /dyn          like /safe plus timestamps / nonces   not vulnerable, dynamic page
 
@@ -33,7 +37,7 @@ import random
 import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import httpx
 import pymongo
@@ -54,6 +58,19 @@ ES_EXTRA = {
     "alice": {"bio": "QA engineer", "nick": "Ally", "born": "1996-11-20T12:00:00Z", "active": True},
     "bob": {"bio": "Backend developer on call", "nick": "Bobby B", "born": "1990-07-07T00:00:00Z", "active": False},
 }
+FORMS_PAGE = """<html><head><title>Portal</title></head><body>
+<form id="login" action="/login" method="post">
+  <input type="hidden" name="csrf" value="static-token">
+  <input type="text" name="username" placeholder="user">
+  <input type="password" name="password">
+  <button type="submit" name="go" value="1">Sign in</button>
+</form>
+<form action="search">
+  <input name="username" value="bob">
+  <select name="sort"><option value="asc" selected>asc</option><option value="desc">desc</option></select>
+  <input type="submit" value="Search">
+</form>
+</body></html>"""
 BRACKET = re.compile(r"\[([^\]]*)\]")
 
 
@@ -101,10 +118,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code: int, body: str, ctype: str = "text/html") -> None:
+    def _send(self, code: int, body: str, ctype: str = "text/html", extra: dict | None = None) -> None:
         data = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -144,6 +163,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, self._page("Login", "<p class=err>Invalid credentials</p>"))
             if parts.path == "/search":
                 return self._send(200, self._page("Search", self._list(users.find({"username": q.get("username")}))))
+            segs = parts.path.split("/")
+            if len(segs) == 4 and segs[1] == "users" and segs[3] == "profile":
+                where = "this.username == '" + unquote(segs[2]) + "'"
+                return self._send(200, self._page("Profile", self._list(users.find({"$where": where}))))
+            if len(segs) == 4 and segs[1] == "age" and segs[3] == "users":
+                where = "this.age == " + unquote(segs[2])
+                return self._send(200, self._page("Users", self._list(users.find({"$where": where}))))
+            if parts.path == "/waf":
+                if "$" in parts.query:
+                    body = "<title>Attention Required! | Cloudflare</title><p>Sorry, you have been blocked</p>"
+                    return self._send(403, body, extra={"Server": "cloudflare", "CF-RAY": "8f1c2a3b4c5d6e7f-FRA"})
+                return self._send(200, self._page("Search", self._list(users.find({"username": q.get("username")}))))
+            if parts.path == "/forms":
+                return self._send(200, FORMS_PAGE)
             if parts.path == "/profiles":
                 return self._send(200, self._page("Profiles", self._owners(self.db.profiles.find(q))))
             if parts.path == "/api/profiles" and method == "POST":
