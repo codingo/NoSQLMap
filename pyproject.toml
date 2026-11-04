@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nosqlmap"
+version = "1.0.0.dev0"
+description = "Automated NoSQL injection and database takeover tool"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+authors = [{ name = "NoSQLMap Development team" }]
+dependencies = [
+    "httpx[socks]>=0.27",
+    "typer>=0.12",
+    "rich>=13.7",
+    "pymongo>=4.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+nosqlmap = "nosqlmap.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nosqlmap"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["F", "E9", "B"]
+ignore = ["B008"]  # typer declares options as argument defaults
+
+[tool.ruff.lint.per-file-ignores]
+"src/nosqlmap/extract.py" = ["B023"]  # closures in loops are called immediately (cached/bisect)

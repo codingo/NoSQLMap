@@ -1,17 +1,9 @@
-FROM python:2.7-alpine
+# Optional container build; the primary way to use NoSQLMap is `pipx install .`
+FROM python:3.12-slim
 
-RUN echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/main' >> /etc/apk/repositories
-RUN echo 'http://dl-cdn.alpinelinux.org/alpine/v3.9/community' >> /etc/apk/repositories
-RUN apk update && apk add mongodb git
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install --no-cache-dir .
 
-WORKDIR /work
-COPY . /work
-
-RUN python setup.py install
-
-RUN python -m pip install 'requests<2.28' 'certifi<=2020.4.5.1'
-
-COPY entrypoint.sh /tmp/entrypoint.sh
-RUN chmod +x /tmp/entrypoint.sh
-
-ENTRYPOINT ["/tmp/entrypoint.sh"]
+ENTRYPOINT ["nosqlmap"]

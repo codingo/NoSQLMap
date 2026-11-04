@@ -1,0 +1,71 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check src tests
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      # job services cannot pass arguments (needed for --noscripting), so start the backends by hand
+      - name: Start backends
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8.0
+          docker run -d --name mongo-nojs -p 27019:27017 mongo:8.0 --noscripting
+          docker run -d --name couch -p 5984:5984 -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=admin couchdb:3.3
+          docker run -d --name es -p 9200:9200 -e discovery.type=single-node -e xpack.security.enabled=false \
+            -e ES_JAVA_OPTS="-Xms512m -Xmx512m" docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - run: pip install -e '.[dev]'
+
+      - name: Wait for backends
+        run: |
+          for url in http://127.0.0.1:5984/ http://127.0.0.1:9200/; do
+            for i in $(seq 1 60); do curl -sf "$url" >/dev/null && break; sleep 2; done
+          done
+          python - <<'PY'
+          import time, pymongo
+          for port in (27017, 27019):
+              for _ in range(60):
+                  try:
+                      pymongo.MongoClient(port=port, serverSelectionTimeoutMS=1000).admin.command("ping")
+                      break
+                  except pymongo.errors.PyMongoError:
+                      time.sleep(1)
+              else:
+                  raise SystemExit(f"MongoDB on {port} did not start")
+          PY
+
+      # every backend is up here, so a skipped test means something is broken
+      - run: pytest -ra
+        env:
+          NSM_REQUIRE_ALL: "1"
+
+      - name: Backend logs on failure
+        if: failure()
+        run: for c in mongo mongo-nojs couch es; do echo "== $c"; docker logs --tail 50 $c; done
